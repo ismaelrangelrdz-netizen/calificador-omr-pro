@@ -5,4 +5,4 @@ compatibility_date = "2026-01-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "calificador_omr_db"
-database_id = "PEGA_AQUI_TU_DATABASE_ID_DE_CLOUDFLARE_D1"
+database_id = "fd4b7aee-67cd-444a-8413-40fb134365da"
