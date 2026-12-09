@@ -4864,18 +4864,18 @@
           const now = Date.now();
 
           if (!autoMode) {
-            guideLabel.textContent = '✅ ¡Boleta detectada! Presiona "Capturar Ahora"';
+            guideLabel.textContent = '✅ ¡Boleta detectada (6 bits B/N OK)! Presiona "Capturar Ahora"';
             if (topHint) {
-              topHint.textContent = '🟡 ¡Boleta detectada! Lista para capturar';
+              topHint.textContent = '🟡 ¡Boleta validada (6/6 B/N)! Lista para capturar';
               topHint.style.color = '#facc15';
             }
             return;
           }
 
           if (consecutiveValidFrames >= 2 && now - lastAutoScanTime > 3200) {
-            guideLabel.textContent = '✅ Boleta confirmada — Leyendo respuestas...';
+            guideLabel.textContent = '✅ Boleta validada (6/6 marcas B/N) — Leyendo respuestas...';
             if (topHint) {
-              topHint.textContent = '✅ Leyendo boleta...';
+              topHint.textContent = '✅ Leyendo boleta (6 bits OK)...';
               topHint.style.color = '#4ade80';
             }
             lastAutoScanTime = now;
@@ -4884,7 +4884,7 @@
           } else if (now - lastAutoScanTime <= 3800) {
             guideLabel.textContent = 'Boleta leída • Retira o coloca la siguiente hoja';
           } else {
-            guideLabel.textContent = 'Mantén firme la boleta...';
+            guideLabel.textContent = 'Mantén firme la boleta (6/6 B/N detectados)...';
           }
         } else {
           consecutiveValidFrames = 0;
@@ -4896,16 +4896,16 @@
               topHint.style.color = '#f87171';
             }
           } else {
-            guideLabel.textContent = `Enfocando boleta (${detection.foundCount}/4 marcas detectadas)...`;
+            guideLabel.textContent = `Enfocando boleta (${detection.foundCount}/4 marcas y 6 bits B/N)...`;
             if (topHint) {
               topHint.textContent = detection.foundCount > 0
                 ? `🟡 Enfocando (${detection.foundCount}/4 esquinas)...`
-                : 'Buscando las 4 esquinas...';
+                : 'Buscando 4 esquinas y 6 marcas B/N...';
               topHint.style.color = detection.foundCount > 0 ? '#facc15' : '#94a3b8';
             }
           }
         }
-      }, 320);
+      }, 300);
     }
 
     async function captureFromLiveVideo(keepCameraOpen) {
@@ -5127,6 +5127,29 @@
         ctx.lineTo(mapped[3].x, mapped[3].y);
         ctx.closePath();
         ctx.stroke();
+
+        // Indicador visual en tiempo real de las 6 marcas Blanco/Negro (1-0-1-1-0-1)
+        if (detection.foundCount === 4) {
+          const syncBits = [1, 0, 1, 1, 0, 1];
+          const syncUs = [-0.095, -0.057, -0.019, 0.019, 0.057, 0.095].map(du => 0.50 + du);
+          syncUs.forEach((u, bIdx) => {
+            const topX = mapped[0].x + (mapped[1].x - mapped[0].x) * u;
+            const topY = mapped[0].y + (mapped[1].y - mapped[0].y) * u;
+            const botX = mapped[3].x + (mapped[2].x - mapped[3].x) * u;
+            const botY = mapped[3].y + (mapped[2].y - mapped[3].y) * u;
+            const sx = topX + (botX - topX) * 0.056;
+            const sy = topY + (botY - topY) * 0.056;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = detection.isValidSheet
+              ? (syncBits[bIdx] === 1 ? '#16a34a' : '#ffffff')
+              : '#facc15';
+            ctx.fill();
+            ctx.lineWidth = 1.3;
+            ctx.strokeStyle = '#0f172a';
+            ctx.stroke();
+          });
+        }
       }
 
       mapped.forEach(pt => {
@@ -5537,7 +5560,14 @@
         const q = item.qIndex;
         const darknessScores = item.optUs.map(u => {
           const pt = mapNormToImage(u, item.v);
-          return measureBubbleDarkness(imgData, w, h, Math.round(pt.x), Math.round(pt.y), sampleRadius);
+          const cx = Math.round(pt.x), cy = Math.round(pt.y);
+          let bestLocalDark = measureBubbleDarkness(imgData, w, h, cx, cy, sampleRadius);
+          const offsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+          offsets.forEach(([ox, oy]) => {
+            const d = measureBubbleDarkness(imgData, w, h, cx + ox, cy + oy, sampleRadius);
+            if (d > bestLocalDark) bestLocalDark = d;
+          });
+          return bestLocalDark;
         });
 
         const sorted = [...darknessScores].sort((a, b) => b - a);
@@ -5605,6 +5635,16 @@
             ctx.stroke();
           }
         });
+      });
+
+      // Resaltar las 6 marcas Blanco/Negro (1-0-1-1-0-1) en el lienzo de revisión
+      geom.syncUs.forEach((u, bIdx) => {
+        const sPt = mapNormToImage(u, geom.syncV);
+        ctx.beginPath();
+        ctx.arc(sPt.x, sPt.y, Math.max(4, sampleRadius * 0.85), 0, Math.PI * 2);
+        ctx.strokeStyle = geom.syncBits[bIdx] === 1 ? '#22c55e' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
       });
 
       const drawOcrZone = (u0, u1, v0, v1, color) => {
